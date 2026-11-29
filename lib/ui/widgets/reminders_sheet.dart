@@ -138,14 +138,21 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeInOutCubic,
           alignment: Alignment.topCenter,
+          clipBehavior: Clip.hardEdge,
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
+            duration: const Duration(milliseconds: 220),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             layoutBuilder: (currentChild, previousChildren) => Stack(
               alignment: Alignment.topCenter,
               children: [
-                ...previousChildren,
+                for (final prev in previousChildren)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(child: prev),
+                  ),
                 if (currentChild != null) currentChild,
               ],
             ),
