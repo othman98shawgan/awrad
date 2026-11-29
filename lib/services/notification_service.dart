@@ -6,6 +6,22 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../models/app_settings.dart';
 
+/// Diagnostic snapshot of notification permissions, timezone, and OS-pending
+/// scheduled requests for Developer Mode inspection.
+class NotificationDiagnostics {
+  final String timezone;
+  final bool notificationsEnabled;
+  final bool exactAlarmsAllowed;
+  final List<PendingNotificationRequest> pendingRequests;
+
+  const NotificationDiagnostics({
+    required this.timezone,
+    required this.notificationsEnabled,
+    required this.exactAlarmsAllowed,
+    required this.pendingRequests,
+  });
+}
+
 /// Handles scheduling multiple daily Awrad reminders and auto-cancelling
 /// today's reminders when all daily tasks are completed.
 class NotificationService {
@@ -24,6 +40,7 @@ class NotificationService {
 
   bool _initialized = false;
   Future<void>? _initFuture;
+  Future<void> _syncQueue = Future<void>.value();
 
   /// Pure helper for computing the next trigger timestamp.
   /// If [skipToday] is true (e.g., all today's tasks are already done),
@@ -66,18 +83,22 @@ class NotificationService {
     }
   }
 
+  Future<void> _refreshLocalTimezone() async {
+    try {
+      final tzInfo = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('NotificationService timezone refresh failed: $e');
+      }
+    }
+  }
+
   Future<void> _doInit() async {
     try {
       tz.initializeTimeZones();
-      try {
-        final tzInfo = await FlutterTimezone.getLocalTimezone();
-        tz.setLocalLocation(tz.getLocation(tzInfo.identifier));
-      } catch (e) {
-        tz.setLocalLocation(tz.UTC);
-        if (kDebugMode) {
-          debugPrint('NotificationService timezone fallback to UTC: $e');
-        }
-      }
+      tz.setLocalLocation(tz.UTC);
+      await _refreshLocalTimezone();
 
       const androidInit = AndroidInitializationSettings('ic_stat_awrad');
       const darwinInit = DarwinInitializationSettings(
@@ -166,6 +187,45 @@ class NotificationService {
     }
   }
 
+  /// Returns whether the OS allows scheduling exact alarms for on-time
+  /// reminders. Always returns `true` on platforms without an exact-alarm
+  /// permission gate (e.g., iOS, macOS, web).
+  Future<bool> canScheduleExactAlarms() async {
+    if (kIsWeb) return true;
+    if (!_initialized) await init();
+    if (!_initialized) return false;
+
+    try {
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (androidImpl != null) {
+        return await androidImpl.canScheduleExactNotifications() ?? false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Opens the Android "Alarms & reminders" permission screen when needed
+  /// so scheduled notifications can fire at the exact configured minute.
+  Future<bool> requestExactAlarmsPermission() async {
+    if (kIsWeb) return true;
+    if (!_initialized) await init();
+    if (!_initialized) return false;
+
+    try {
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (androidImpl != null) {
+        return await androidImpl.requestExactAlarmsPermission() ?? false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   NotificationDetails _buildDetails() {
     const androidDetails = AndroidNotificationDetails(
       channelId,
@@ -185,17 +245,46 @@ class NotificationService {
   /// Syncs all configured [reminders] with the OS scheduler.
   /// - General reminders (`taskId == null`) skip today when all Awrad are done.
   /// - Wird-specific reminders skip today as soon as that specific Wird is done.
+  ///
+  /// Calls are serialized so rapid state updates cannot interleave `cancel` and
+  /// `zonedSchedule` operations.
   Future<void> syncReminders({
     required List<ReminderTime> reminders,
     required int remainingAwradCount,
     Map<String, String> taskTitlesById = const {},
     Set<String> doneTaskIds = const {},
+  }) {
+    final next = _syncQueue.then(
+      (_) => _performSyncReminders(
+        reminders: reminders,
+        remainingAwradCount: remainingAwradCount,
+        taskTitlesById: taskTitlesById,
+        doneTaskIds: doneTaskIds,
+      ),
+    );
+    _syncQueue = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _performSyncReminders({
+    required List<ReminderTime> reminders,
+    required int remainingAwradCount,
+    required Map<String, String> taskTitlesById,
+    required Set<String> doneTaskIds,
   }) async {
     if (kIsWeb) return;
     if (!_initialized) await init();
     if (!_initialized) return;
 
     try {
+      await _refreshLocalTimezone();
+      final canExact = await canScheduleExactAlarms();
+      if (!canExact && kDebugMode) {
+        debugPrint(
+          'NotificationService: exact alarms not permitted; falling back to inexact mode.',
+        );
+      }
+
       for (int i = 0; i < maxRemindersToClear; i++) {
         await _plugin.cancel(id: reminderIdBase + i);
       }
@@ -226,33 +315,85 @@ class NotificationService {
                 ? 'You have $remainingAwradCount Awrad remaining today. Tap to open.'
                 : 'Time for your daily Awrad.');
 
-        try {
-          await _plugin.zonedSchedule(
-            id: reminderIdBase + i,
-            title: 'Daily Awrad Reminder',
-            body: body,
-            scheduledDate: scheduled,
-            notificationDetails: _buildDetails(),
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-            matchDateTimeComponents: DateTimeComponents.time,
-          );
-        } catch (_) {
-          await _plugin.zonedSchedule(
-            id: reminderIdBase + i,
-            title: 'Daily Awrad Reminder',
-            body: body,
-            scheduledDate: scheduled,
-            notificationDetails: _buildDetails(),
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            matchDateTimeComponents: DateTimeComponents.time,
-          );
+        if (canExact) {
+          try {
+            await _plugin.zonedSchedule(
+              id: reminderIdBase + i,
+              title: 'Daily Awrad Reminder',
+              body: body,
+              scheduledDate: scheduled,
+              notificationDetails: _buildDetails(),
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+              matchDateTimeComponents: DateTimeComponents.time,
+              payload: '${scheduled.toIso8601String()} | exact',
+            );
+            continue;
+          } catch (e) {
+            if (kDebugMode) {
+              debugPrint(
+                'NotificationService exact schedule failed, falling back to inexact: $e',
+              );
+            }
+          }
         }
+
+        await _plugin.zonedSchedule(
+          id: reminderIdBase + i,
+          title: 'Daily Awrad Reminder',
+          body: body,
+          scheduledDate: scheduled,
+          notificationDetails: _buildDetails(),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: DateTimeComponents.time,
+          payload: '${scheduled.toIso8601String()} | inexact',
+        );
       }
     } catch (e) {
       if (kDebugMode) {
         debugPrint('NotificationService sync failed: $e');
       }
     }
+  }
+
+  /// Returns the current timezone, permission state, and OS-pending
+  /// scheduled notification requests for Developer Mode inspection.
+  Future<NotificationDiagnostics> getDiagnostics() async {
+    if (kIsWeb) {
+      return const NotificationDiagnostics(
+        timezone: 'web',
+        notificationsEnabled: true,
+        exactAlarmsAllowed: true,
+        pendingRequests: [],
+      );
+    }
+    if (!_initialized) await init();
+    if (!_initialized) {
+      return const NotificationDiagnostics(
+        timezone: 'uninitialized',
+        notificationsEnabled: false,
+        exactAlarmsAllowed: false,
+        pendingRequests: [],
+      );
+    }
+
+    await _refreshLocalTimezone();
+    final notificationsEnabled = await arePermissionsGranted();
+    final exactAlarmsAllowed = await canScheduleExactAlarms();
+    List<PendingNotificationRequest> pending = const [];
+    try {
+      pending = await _plugin.pendingNotificationRequests();
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('NotificationService pendingNotificationRequests failed: $e');
+      }
+    }
+
+    return NotificationDiagnostics(
+      timezone: tz.local.name,
+      notificationsEnabled: notificationsEnabled,
+      exactAlarmsAllowed: exactAlarmsAllowed,
+      pendingRequests: pending,
+    );
   }
 
   Future<bool> sendTestNotification({required int remainingAwradCount}) async {
