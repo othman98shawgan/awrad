@@ -9,7 +9,7 @@ import '../../services/settings_provider.dart';
 import '../theme/app_theme.dart';
 
 /// Opens a modal bottom sheet to view, add, edit, toggle, and delete
-/// scheduled daily Awrad reminders.
+/// scheduled daily Awrad reminders inline without stacking modals.
 Future<void> showRemindersSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -29,6 +29,10 @@ class _RemindersSheet extends ConsumerStatefulWidget {
 
 class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     with WidgetsBindingObserver {
+  bool _isEditingMode = false;
+  int? _editingIndex;
+  TimeOfDay _draftTime = const TimeOfDay(hour: 20, minute: 30);
+  String? _draftTaskId;
   bool _hasPermission = true;
 
   @override
@@ -68,44 +72,55 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     }
   }
 
-  Future<void> _openAdd(List<AwradTask> tasks) async {
-    final result = await _showReminderEditorSheet(
-      context,
-      tasks: tasks,
-    );
-    if (result == null || !mounted) return;
-    await ref
-        .read(settingsProvider.notifier)
-        .addReminder(result.time, taskId: result.taskId);
-    if (!_hasPermission) {
-      final granted = await NotificationService.instance.requestPermissions();
-      if (mounted) {
-        setState(() => _hasPermission = granted);
-      }
-    }
+  void _openAdd() {
+    setState(() {
+      _isEditingMode = true;
+      _editingIndex = null;
+      _draftTime = const TimeOfDay(hour: 20, minute: 30);
+      _draftTaskId = null;
+    });
   }
 
-  Future<void> _openEdit(
-    int index,
-    ReminderTime existing,
-    List<AwradTask> tasks,
-  ) async {
+  void _openEdit(int index, ReminderTime existing, List<AwradTask> tasks) {
     final validIds = tasks.map((t) => t.id).toSet();
-    final result = await _showReminderEditorSheet(
-      context,
-      tasks: tasks,
-      isEdit: true,
-      initialTime: TimeOfDay(hour: existing.hour, minute: existing.minute),
-      initialTaskId:
-          validIds.contains(existing.taskId) ? existing.taskId : null,
-    );
-    if (result == null || !mounted) return;
-    await ref.read(settingsProvider.notifier).updateReminder(
-          index,
-          time: result.time,
-          taskId: result.taskId,
-          clearTaskId: result.taskId == null,
-        );
+    setState(() {
+      _isEditingMode = true;
+      _editingIndex = index;
+      _draftTime = TimeOfDay(hour: existing.hour, minute: existing.minute);
+      _draftTaskId =
+          validIds.contains(existing.taskId) ? existing.taskId : null;
+    });
+  }
+
+  void _closeEditor() {
+    setState(() {
+      _isEditingMode = false;
+      _editingIndex = null;
+    });
+  }
+
+  Future<void> _saveEditor() async {
+    final notifier = ref.read(settingsProvider.notifier);
+    if (_editingIndex != null) {
+      await notifier.updateReminder(
+        _editingIndex!,
+        time: _draftTime,
+        taskId: _draftTaskId,
+        clearTaskId: _draftTaskId == null,
+      );
+    } else {
+      await notifier.addReminder(_draftTime, taskId: _draftTaskId);
+      if (mounted) _closeEditor();
+      if (!_hasPermission) {
+        final granted =
+            await NotificationService.instance.requestPermissions();
+        if (mounted) {
+          setState(() => _hasPermission = granted);
+        }
+      }
+      return;
+    }
+    if (mounted) _closeEditor();
   }
 
   @override
@@ -116,22 +131,25 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     final tasks = ref.watch(awradTasksProvider);
     final taskTitleById = {for (final t in tasks) t.id: t.title};
 
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.68,
-      minChildSize: 0.42,
-      maxChildSize: 0.9,
-      builder: (context, scrollController) {
-        return _buildList(
-          context,
-          colors,
-          theme,
-          reminders,
-          tasks,
-          taskTitleById,
-          scrollController,
-        );
-      },
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _isEditingMode
+              ? _buildEditor(context, colors, theme, tasks)
+              : _buildList(
+                  context,
+                  colors,
+                  theme,
+                  reminders,
+                  tasks,
+                  taskTitleById,
+                ),
+        ),
+      ),
     );
   }
 
@@ -142,13 +160,14 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     List<ReminderTime> reminders,
     List<AwradTask> tasks,
     Map<String, String> taskTitleById,
-    ScrollController scrollController,
   ) {
     final notifier = ref.read(settingsProvider.notifier);
 
-    return Column(
+    return SizedBox(
       key: const ValueKey('reminders_list'),
-      children: [
+      height: MediaQuery.sizeOf(context).height * 0.62,
+      child: Column(
+        children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 16, 12),
           child: Row(
@@ -184,7 +203,7 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
                     borderRadius: BorderRadius.circular(20),
                   ),
                 ),
-                onPressed: () => _openAdd(tasks),
+                onPressed: _openAdd,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('Add'),
               ),
@@ -234,36 +253,26 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
           ),
         Expanded(
           child: reminders.isEmpty
-              ? LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                    controller: scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.notifications_none_rounded,
-                              size: 44,
-                              color: colors.mutedText,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'No reminders scheduled yet',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.notifications_none_rounded,
+                        size: 44,
+                        color: colors.mutedText,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'No reminders scheduled yet',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 )
               : ListView.separated(
-                  controller: scrollController,
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                   itemCount: reminders.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
@@ -336,175 +345,159 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
                 ),
         ),
       ],
+      ),
     );
   }
-}
 
-class _ReminderEditorResult {
-  final TimeOfDay time;
-  final String? taskId;
-
-  const _ReminderEditorResult({required this.time, this.taskId});
-}
-
-Future<_ReminderEditorResult?> _showReminderEditorSheet(
-  BuildContext context, {
-  required List<AwradTask> tasks,
-  bool isEdit = false,
-  TimeOfDay initialTime = const TimeOfDay(hour: 20, minute: 30),
-  String? initialTaskId,
-}) {
-  return showModalBottomSheet<_ReminderEditorResult>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (_) => _ReminderEditorSheet(
-      tasks: tasks,
-      isEdit: isEdit,
-      initialTime: initialTime,
-      initialTaskId: initialTaskId,
-    ),
-  );
-}
-
-class _ReminderEditorSheet extends StatefulWidget {
-  final List<AwradTask> tasks;
-  final bool isEdit;
-  final TimeOfDay initialTime;
-  final String? initialTaskId;
-
-  const _ReminderEditorSheet({
-    required this.tasks,
-    required this.isEdit,
-    required this.initialTime,
-    required this.initialTaskId,
-  });
-
-  @override
-  State<_ReminderEditorSheet> createState() => _ReminderEditorSheetState();
-}
-
-class _ReminderEditorSheetState extends State<_ReminderEditorSheet> {
-  late TimeOfDay _draftTime;
-  String? _draftTaskId;
-
-  @override
-  void initState() {
-    super.initState();
-    _draftTime = widget.initialTime;
-    _draftTaskId = widget.initialTaskId;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.awradColors;
-    final theme = Theme.of(context);
-
-    return SafeArea(
-      child: Padding(
-        key: const ValueKey('reminders_editor'),
-        padding: EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          16 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.isEdit ? 'Edit Reminder' : 'New Reminder',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
+  Widget _buildEditor(
+    BuildContext context,
+    AwradColors colors,
+    ThemeData theme,
+    List<AwradTask> tasks,
+  ) {
+    final isEdit = _editingIndex != null;
+    return Padding(
+      key: const ValueKey('reminders_editor'),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Back',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: _closeEditor,
               ),
-            ),
-            const SizedBox(height: 14),
-            Card(
-              child: ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+              const SizedBox(width: 8),
+              Text(
+                isEdit ? 'Edit Reminder' : 'New Reminder',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
                 ),
-                leading: Icon(Icons.schedule_rounded, color: colors.emerald),
-                title: const Text('Time'),
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.emeraldSoft,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _draftTime.format(context),
-                    style: TextStyle(
-                      color: colors.emerald,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-                onTap: () async {
-                  final picked = await showTimePicker(
-                    context: context,
-                    initialTime: _draftTime,
-                  );
-                  if (picked != null) {
-                    setState(() => _draftTime = picked);
-                  }
-                },
               ),
-            ),
+            ],
+          ),
+          if (!_hasPermission) ...[
             const SizedBox(height: 12),
-            DropdownButtonFormField<String?>(
-              initialValue: _draftTaskId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Remind for',
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.amberSoft,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.amber.withValues(alpha: 0.4)),
               ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('General · All Awrad'),
-                ),
-                for (final task in widget.tasks)
-                  DropdownMenuItem<String?>(
-                    value: task.id,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.notifications_off_outlined,
+                    size: 18,
+                    color: colors.amberText,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Text(
-                      task.title,
-                      overflow: TextOverflow.ellipsis,
+                      'Notifications are disabled in system settings.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.amberText,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-              ],
-              onChanged: (val) => setState(() => _draftTaskId = val),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(
-                  _ReminderEditorResult(
-                    time: _draftTime,
-                    taskId: _draftTaskId,
+                  TextButton(
+                    onPressed: _checkPermission,
+                    child: Text(
+                      'Enable',
+                      style: TextStyle(
+                        color: colors.amberText,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
-                ),
-                child: Text(
-                  widget.isEdit ? 'Save Reminder' : 'Add Reminder',
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
+                ],
               ),
             ),
           ],
-        ),
+          const SizedBox(height: 14),
+          Card(
+            child: ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              leading: Icon(Icons.schedule_rounded, color: colors.emerald),
+              title: const Text('Time'),
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.emeraldSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  _draftTime.format(context),
+                  style: TextStyle(
+                    color: colors.emerald,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+              onTap: () async {
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: _draftTime,
+                );
+                if (picked != null) {
+                  setState(() => _draftTime = picked);
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String?>(
+            initialValue: _draftTaskId,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Remind for',
+            ),
+            items: [
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text('General · All Awrad'),
+              ),
+              for (final task in tasks)
+                DropdownMenuItem<String?>(
+                  value: task.id,
+                  child: Text(
+                    task.title,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (val) => setState(() => _draftTaskId = val),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _saveEditor,
+              child: Text(isEdit ? 'Save Reminder' : 'Add Reminder'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: _closeEditor,
+              child: const Text('Close'),
+            ),
+          ),
+        ],
       ),
     );
   }
