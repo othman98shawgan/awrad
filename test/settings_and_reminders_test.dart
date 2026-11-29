@@ -172,5 +172,21 @@ void main() {
 
     expect(find.text('Scheduled Reminders'), findsWidgets);
     expect(find.text('No reminders scheduled yet'), findsOneWidget);
+
+    // Add a reminder so the ListView is mounted, then open Add & Close again
+    // to verify DraggableScrollableSheet animates without ScrollController conflicts.
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add Reminder'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Delete reminder'), findsOneWidget);
+
+    await tester.tap(find.text('Add'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Delete reminder'), findsOneWidget);
   });
 }

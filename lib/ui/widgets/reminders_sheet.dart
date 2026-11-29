@@ -161,20 +161,17 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
       minChildSize: 0.4,
       maxChildSize: 0.9,
       builder: (context, scrollController) {
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          child: _isEditingMode
-              ? _buildEditor(context, colors, theme, tasks, scrollController)
-              : _buildList(
-                  context,
-                  colors,
-                  theme,
-                  reminders,
-                  tasks,
-                  taskTitleById,
-                  scrollController,
-                ),
-        );
+        return _isEditingMode
+            ? _buildEditor(context, colors, theme, tasks, scrollController)
+            : _buildList(
+                context,
+                colors,
+                theme,
+                reminders,
+                tasks,
+                taskTitleById,
+                scrollController,
+              );
       },
     );
   }
