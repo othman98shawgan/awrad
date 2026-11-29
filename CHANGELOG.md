@@ -2,6 +2,16 @@
 
 All notable changes to Awrad will be documented in this file.
 
+## [1.0.3+3] - 2026-11-29
+
+### Added
+- **Per-Wird Progress & Report**: Filter the Progress tab by an individual Wird to view dedicated stats, heatmap, and shareable Wird Report.
+- **Scheduled Notifications Inspector (Developer Mode)**: View timezone, notification/exact-alarm permissions, and the OS-pending scheduled notification queue in Settings.
+
+### Fixed
+- **Exact-Time Scheduled Notifications**: Added Android `SCHEDULE_EXACT_ALARM` permission detection and prompt in Reminders, serialized `syncReminders()` calls, and refreshed local timezone before scheduling.
+- **Sorted Reminders**: Scheduled reminders now sort automatically by time.
+
 ## [1.0.1+2] - 2026-11-27
 
 ### Added
