@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/awrad_status.dart';
+import '../../models/awrad_task.dart';
+import '../../services/awrad_provider.dart';
 import '../../services/date_utils.dart';
 import '../../services/progress_provider.dart';
 import '../../services/selected_date_provider.dart';
@@ -137,6 +141,21 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     final (start, end) = _currentRange(anchorDate, isHijri);
     final label = _periodLabel(start, end, isHijri);
 
+    final activeTasks = ref
+        .watch(awradTasksProvider)
+        .where((t) => !t.isArchived)
+        .toList();
+    final selectedWirdId = ref.watch(selectedProgressWirdIdProvider);
+    AwradTask? selectedTask;
+    if (selectedWirdId != null) {
+      for (final t in activeTasks) {
+        if (t.id == selectedWirdId) {
+          selectedTask = t;
+          break;
+        }
+      }
+    }
+
     final rangeQuery = ProgressRangeQuery(start, end);
     final rangeAsync = ref.watch(progressRangeProvider(rangeQuery));
     final days = rangeAsync.valueOrNull ??
@@ -194,6 +213,33 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     final masjidPct = totalFardPossible == 0
         ? 0
         : ((totalMasjid / totalFardPossible) * 100).round();
+
+    // Single-Wird progress data when a specific Wird filter is active.
+    List<WirdDayProgress> wirdDays = const [];
+    List<WirdDayProgress> wirdStreakDays = const [];
+    if (selectedTask != null) {
+      final wirdRangeAsync = ref.watch(
+        wirdProgressRangeProvider(WirdRangeQuery(selectedTask.id, start, end)),
+      );
+      wirdDays = wirdRangeAsync.valueOrNull ??
+          datesInRange(start, end)
+              .map(
+                (d) => WirdDayProgress(
+                  date: d,
+                  isApplicable: selectedTask!.appliesTo(d),
+                  status: AwradStatus.notDone,
+                ),
+              )
+              .toList();
+      final wirdStreakStart =
+          DateTime(today.year, today.month, today.day - 120);
+      final wirdStreakAsync = ref.watch(
+        wirdProgressRangeProvider(
+          WirdRangeQuery(selectedTask.id, wirdStreakStart, today),
+        ),
+      );
+      wirdStreakDays = wirdStreakAsync.valueOrNull ?? wirdDays;
+    }
 
     return ListView(
       physics: const ClampingScrollPhysics(),
@@ -270,84 +316,395 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
             ],
           ),
         ),
+        if (activeTasks.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _WirdFilterBar(
+            tasks: activeTasks,
+            selectedTaskId: selectedTask?.id,
+            onSelect: (id) {
+              ref.read(selectedProgressWirdIdProvider.notifier).state = id;
+            },
+          ),
+        ],
         const SizedBox(height: 12),
-        ConsistencyHeatmap(
-          days: days,
-          isMonthly: _period == _ProgressPeriod.monthly,
-          selectedDate: _selectedDay,
-          onSelectDate: (d) => setState(() => _selectedDay = d),
-          onViewDay: (d) {
-            ref.read(selectedDateProvider.notifier).selectDate(d);
-            widget.onJumpToAwrad?.call();
-          },
-        ),
-        const SizedBox(height: 12),
-        Row(
+        if (selectedTask == null) ...[
+          ConsistencyHeatmap(
+            days: days,
+            isMonthly: _period == _ProgressPeriod.monthly,
+            selectedDate: _selectedDay,
+            onSelectDate: (d) => setState(() => _selectedDay = d),
+            onViewDay: (d) {
+              ref.read(selectedDateProvider.notifier).selectDate(d);
+              widget.onJumpToAwrad?.call();
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _ProgressStatCard(
+                  label: 'Streak',
+                  value: '${streak}d',
+                  icon: Icons.local_fire_department_rounded,
+                  iconColor: colors.amber,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ProgressStatCard(
+                  label: 'Awrad',
+                  value: '$awradPct%',
+                  icon: Icons.trending_up_rounded,
+                  iconColor: colors.emerald,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ProgressStatCard(
+                  label: 'In Masjid',
+                  value: '$masjidPct%',
+                  icon: Icons.mosque_outlined,
+                  iconColor: colors.emerald,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _StreakMilestonesCard(
+            currentStreak: streak,
+            bestStreak: bestStreak,
+            prayerStreak: prayerStreak,
+          ),
+          const SizedBox(height: 14),
+          _ReportActionCard(
+            title: 'Awrad Report',
+            subtitle: 'Elapsed days in $label (${elapsedDays.length}d)',
+            icon: Icons.checklist_rounded,
+            onPressed: elapsedDays.isEmpty
+                ? null
+                : () => showAwradReportSheet(
+                      context,
+                      periodLabel: label,
+                      elapsedDays: elapsedDays,
+                      taskSummaries: taskSummaries,
+                      streakDays: streak,
+                    ),
+          ),
+          const SizedBox(height: 10),
+          _ReportActionCard(
+            title: 'Prayers Report',
+            subtitle: 'Elapsed days in $label (${elapsedDays.length}d)',
+            icon: Icons.mosque_outlined,
+            onPressed: elapsedDays.isEmpty
+                ? null
+                : () => showPrayersReportSheet(
+                      context,
+                      periodLabel: label,
+                      elapsedDays: elapsedDays,
+                      prayerSummaries: prayerSummaries,
+                    ),
+          ),
+        ] else
+          ..._buildSingleWirdSections(
+            context: context,
+            task: selectedTask,
+            wirdDays: wirdDays,
+            wirdStreakDays: wirdStreakDays,
+            today: today,
+            periodLabel: label,
+            colors: colors,
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _buildSingleWirdSections({
+    required BuildContext context,
+    required AwradTask task,
+    required List<WirdDayProgress> wirdDays,
+    required List<WirdDayProgress> wirdStreakDays,
+    required DateTime today,
+    required String periodLabel,
+    required AwradColors colors,
+  }) {
+    final elapsedWirdDays =
+        wirdDays.where((d) => !d.date.isAfter(today)).toList();
+    final applicableElapsed =
+        elapsedWirdDays.where((d) => d.isApplicable).toList();
+    final doneCount =
+        applicableElapsed.where((d) => d.status == AwradStatus.done).length;
+    final halfCount =
+        applicableElapsed.where((d) => d.status == AwradStatus.halfDone).length;
+    final missedCount = applicableElapsed.length - doneCount - halfCount;
+    final completionPct = applicableElapsed.isEmpty
+        ? 0
+        : (((doneCount + halfCount * 0.5) / applicableElapsed.length) * 100)
+            .round();
+
+    final wirdStreak = computeWirdStreak(wirdStreakDays, now: today);
+    final wirdBestStreak = computeBestWirdStreak(wirdStreakDays);
+    final effectiveBest =
+        wirdBestStreak > wirdStreak ? wirdBestStreak : wirdStreak;
+    final streakUnit = task.repeatWeekdays.isEmpty ? 'd' : '×';
+
+    return [
+      WirdConsistencyHeatmap(
+        task: task,
+        days: wirdDays,
+        isMonthly: _period == _ProgressPeriod.monthly,
+        selectedDate: _selectedDay,
+        onSelectDate: (d) => setState(() => _selectedDay = d),
+        onViewDay: (d) {
+          ref.read(selectedDateProvider.notifier).selectDate(d);
+          widget.onJumpToAwrad?.call();
+        },
+      ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          Expanded(
+            child: _ProgressStatCard(
+              label: 'Streak',
+              value: '$wirdStreak$streakUnit',
+              icon: Icons.local_fire_department_rounded,
+              iconColor: colors.amber,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _ProgressStatCard(
+              label: 'Completion',
+              value: '$completionPct%',
+              icon: Icons.trending_up_rounded,
+              iconColor: colors.emerald,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _ProgressStatCard(
+              label: 'Best',
+              value: '$effectiveBest$streakUnit',
+              icon: Icons.emoji_events_outlined,
+              iconColor: colors.amber,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _WirdInlineReportCard(
+        task: task,
+        periodLabel: periodLabel,
+        elapsedDays: elapsedWirdDays,
+        applicableCount: applicableElapsed.length,
+        doneCount: doneCount,
+        halfCount: halfCount,
+        missedCount: missedCount,
+        streakDays: wirdStreak,
+      ),
+      const SizedBox(height: 12),
+      _StreakMilestonesCard(
+        currentStreak: wirdStreak,
+        bestStreak: wirdBestStreak,
+        unit: streakUnit,
+      ),
+    ];
+  }
+}
+
+class _WirdInlineReportCard extends StatelessWidget {
+  final AwradTask task;
+  final String periodLabel;
+  final List<WirdDayProgress> elapsedDays;
+  final int applicableCount;
+  final int doneCount;
+  final int halfCount;
+  final int missedCount;
+  final int streakDays;
+
+  const _WirdInlineReportCard({
+    required this.task,
+    required this.periodLabel,
+    required this.elapsedDays,
+    required this.applicableCount,
+    required this.doneCount,
+    required this.halfCount,
+    required this.missedCount,
+    required this.streakDays,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.awradColors;
+    final theme = Theme.of(context);
+    final notedDays = elapsedDays
+        .where((d) => d.note != null && d.note!.trim().isNotEmpty)
+        .toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: _ProgressStatCard(
-                label: 'Streak',
-                value: '${streak}d',
-                icon: Icons.local_fire_department_rounded,
-                iconColor: colors.amber,
+            Text(
+              '${task.title} Report',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _ProgressStatCard(
-                label: 'Awrad',
-                value: '$awradPct%',
-                icon: Icons.trending_up_rounded,
-                iconColor: colors.emerald,
+            const SizedBox(height: 2),
+            Text(
+              'Scheduled days in $periodLabel (${applicableCount}d)',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.mutedText,
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _ProgressStatCard(
-                label: 'In Masjid',
-                value: '$masjidPct%',
-                icon: Icons.mosque_outlined,
-                iconColor: colors.emerald,
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _WirdCountTile(
+                    label: 'Done',
+                    value: '$doneCount',
+                    accent: colors.emerald,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _WirdCountTile(
+                    label: 'Half',
+                    value: '$halfCount',
+                    accent: colors.emerald,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _WirdCountTile(
+                    label: 'Missed',
+                    value: '$missedCount',
+                    accent: colors.mutedText,
+                  ),
+                ),
+              ],
+            ),
+            if (notedDays.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(
+                'Daily Notes',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (final day in notedDays) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.emeraldSoft.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        formatFriendlyDate(day.date),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colors.emerald,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        day.note!.trim(),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+            ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: applicableCount == 0
+                    ? null
+                    : () async {
+                        final reportText = formatWirdReportText(
+                          task: task,
+                          periodLabel: periodLabel,
+                          elapsedDays: elapsedDays,
+                          streakDays: streakDays,
+                        );
+                        await Clipboard.setData(
+                          ClipboardData(text: reportText),
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Report copied to clipboard.'),
+                            ),
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.copy_rounded, size: 17),
+                label: const Text('Copy Report'),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        _StreakMilestonesCard(
-          currentStreak: streak,
-          bestStreak: bestStreak,
-          prayerStreak: prayerStreak,
-        ),
-        const SizedBox(height: 14),
-        _ReportActionCard(
-          title: 'Awrad Report',
-          subtitle: 'Elapsed days in $label (${elapsedDays.length}d)',
-          icon: Icons.checklist_rounded,
-          onPressed: elapsedDays.isEmpty
-              ? null
-              : () => showAwradReportSheet(
-                    context,
-                    periodLabel: label,
-                    elapsedDays: elapsedDays,
-                    taskSummaries: taskSummaries,
-                    streakDays: streak,
-                  ),
-        ),
-        const SizedBox(height: 10),
-        _ReportActionCard(
-          title: 'Prayers Report',
-          subtitle: 'Elapsed days in $label (${elapsedDays.length}d)',
-          icon: Icons.mosque_outlined,
-          onPressed: elapsedDays.isEmpty
-              ? null
-              : () => showPrayersReportSheet(
-                    context,
-                    periodLabel: label,
-                    elapsedDays: elapsedDays,
-                    prayerSummaries: prayerSummaries,
-                  ),
-        ),
-      ],
+      ),
+    );
+  }
+}
+
+class _WirdCountTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color accent;
+
+  const _WirdCountTile({
+    required this.label,
+    required this.value,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.awradColors;
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+      decoration: BoxDecoration(
+        color: colors.emeraldSoft.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: accent,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.mutedText,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -459,15 +816,105 @@ class _ProgressStatCard extends StatelessWidget {
   }
 }
 
+class _WirdFilterBar extends StatelessWidget {
+  final List<AwradTask> tasks;
+  final String? selectedTaskId;
+  final ValueChanged<String?> onSelect;
+
+  const _WirdFilterBar({
+    required this.tasks,
+    required this.selectedTaskId,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 36,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: [
+            _WirdFilterChip(
+              label: 'All',
+              selected: selectedTaskId == null,
+              onTap: () => onSelect(null),
+            ),
+            for (final task in tasks) ...[
+              const SizedBox(width: 8),
+              _WirdFilterChip(
+                label: task.title,
+                selected: selectedTaskId == task.id,
+                onTap: () => onSelect(task.id),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WirdFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _WirdFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.awradColors;
+    final theme = Theme.of(context);
+
+    return Material(
+      color: selected ? colors.emerald : theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? colors.emerald : colors.cardBorder,
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _StreakMilestonesCard extends StatelessWidget {
   final int currentStreak;
   final int bestStreak;
-  final int prayerStreak;
+  final int? prayerStreak;
+  final String unit;
 
   const _StreakMilestonesCard({
     required this.currentStreak,
     required this.bestStreak,
-    required this.prayerStreak,
+    this.prayerStreak,
+    this.unit = 'd',
   });
 
   static const _milestones = [3, 7, 14, 30, 40];
@@ -477,6 +924,9 @@ class _StreakMilestonesCard extends StatelessWidget {
     final colors = context.awradColors;
     final theme = Theme.of(context);
     final effectiveBest = bestStreak > currentStreak ? bestStreak : currentStreak;
+    final trailingText = prayerStreak != null
+        ? 'Best: $effectiveBest$unit · 5/5 Fard: ${prayerStreak}d'
+        : 'Best: $effectiveBest$unit';
 
     return Card(
       child: Padding(
@@ -500,7 +950,7 @@ class _StreakMilestonesCard extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  'Best: ${effectiveBest}d · 5/5 Fard: ${prayerStreak}d',
+                  trailingText,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colors.mutedText,
                     fontWeight: FontWeight.w600,
@@ -542,7 +992,7 @@ class _StreakMilestonesCard extends StatelessWidget {
                           ),
                           const SizedBox(width: 3),
                           Text(
-                            '${days}d',
+                            '$days$unit',
                             style: theme.textTheme.labelSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                               color:

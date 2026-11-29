@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../models/awrad_status.dart';
+import '../../models/awrad_task.dart';
+import '../../services/date_utils.dart';
 import '../../services/progress_provider.dart';
 import '../theme/app_theme.dart';
 
@@ -76,6 +79,48 @@ String formatPrayersReportText({
       lines.add(
         '• ${p.name}: ${p.fardDoneCount}/${p.daysCount} Fard · ${p.inMasjidCount} Masjid · ${p.completedRakahs}/${p.totalRakahs} rak‘ahs',
       );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/// Builds a clean plain-text summary for a single Wird over elapsed days in the selected period.
+String formatWirdReportText({
+  required AwradTask task,
+  required String periodLabel,
+  required List<WirdDayProgress> elapsedDays,
+  required int streakDays,
+}) {
+  final applicable = elapsedDays.where((d) => d.isApplicable).toList();
+  final total = applicable.length;
+  final done = applicable.where((d) => d.status == AwradStatus.done).length;
+  final half = applicable.where((d) => d.status == AwradStatus.halfDone).length;
+  final missed = total - done - half;
+  final pct = total == 0 ? 0 : (((done + half * 0.5) / total) * 100).round();
+
+  final streakText = task.repeatWeekdays.isEmpty
+      ? '$streakDays ${streakDays == 1 ? 'day' : 'days'}'
+      : '$streakDays in a row';
+
+  final detail = half > 0
+      ? '$done done, $half half, $missed missed'
+      : '$done done, $missed missed';
+
+  final lines = <String>[
+    'Wird Report: ${task.title} — $periodLabel',
+    'Scheduled days: $total | Streak: $streakText',
+    '• Completion: $pct% ($detail)',
+  ];
+
+  final notedDays = elapsedDays
+      .where((d) => d.note != null && d.note!.trim().isNotEmpty)
+      .toList();
+  if (notedDays.isNotEmpty) {
+    lines.add('');
+    lines.add('Notes:');
+    for (final d in notedDays) {
+      lines.add('• ${formatFriendlyDate(d.date)}: ${d.note!.trim()}');
     }
   }
 
