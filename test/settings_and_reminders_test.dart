@@ -161,17 +161,27 @@ void main() {
     await tester.tap(find.text('Scheduled Reminders'));
     await tester.pumpAndSettle();
 
+    final listHeight =
+        tester.getSize(find.byKey(const ValueKey('reminders_list'))).height;
+
     await tester.tap(find.text('Add'));
     await tester.pumpAndSettle();
     expect(find.text('New Reminder'), findsOneWidget);
     expect(find.text('Add Reminder'), findsOneWidget);
     expect(find.text('Close'), findsOneWidget);
 
+    final editorHeight =
+        tester.getSize(find.byKey(const ValueKey('reminders_editor'))).height;
+    expect(editorHeight, lessThan(listHeight));
+
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
     expect(find.text('Scheduled Reminders'), findsWidgets);
     expect(find.text('No reminders scheduled yet'), findsOneWidget);
+    final restoredListHeight =
+        tester.getSize(find.byKey(const ValueKey('reminders_list'))).height;
+    expect(restoredListHeight, closeTo(listHeight, 1.0));
 
     // Add a reminder so the ListView is mounted, then open Add & Close again
     // to verify DraggableScrollableSheet animates without ScrollController conflicts.

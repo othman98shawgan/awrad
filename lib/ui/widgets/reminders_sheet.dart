@@ -37,9 +37,9 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
   String? _draftTaskId;
   bool _hasPermission = true;
 
-  static const double _listSheetSize = 0.68;
-  static const double _editorSheetSize = 0.48;
-  static const double _editorSheetSizeWithBanner = 0.56;
+  static const double _listSheetSize = 0.72;
+  static const double _editorSheetSize = 0.54;
+  static const double _editorSheetSizeWithBanner = 0.62;
 
   @override
   void initState() {
@@ -56,12 +56,14 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
   }
 
   void _animateSheetSize(double size) {
-    if (!_sheetController.isAttached) return;
-    _sheetController.animateTo(
-      size,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sheetController.isAttached) return;
+      _sheetController.animateTo(
+        size,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   @override
@@ -275,23 +277,32 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
           ),
         Expanded(
           child: reminders.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.notifications_none_rounded,
-                        size: 44,
-                        color: colors.mutedText,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'No reminders scheduled yet',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
+              ? LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    controller: scrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.notifications_none_rounded,
+                              size: 44,
+                              color: colors.mutedText,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'No reminders scheduled yet',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 )
               : ListView.separated(
@@ -482,7 +493,7 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
                   },
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
                 initialValue: _draftTaskId,
                 isExpanded: true,
@@ -505,7 +516,7 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
                 ],
                 onChanged: (val) => setState(() => _draftTaskId = val),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
@@ -517,7 +528,7 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
           child: SizedBox(
             width: double.infinity,
             child: OutlinedButton(
