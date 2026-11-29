@@ -135,19 +135,31 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeInOutCubic,
           alignment: Alignment.topCenter,
-          child: _isEditingMode
-              ? _buildEditor(context, colors, theme, tasks)
-              : _buildList(
-                  context,
-                  colors,
-                  theme,
-                  reminders,
-                  tasks,
-                  taskTitleById,
-                ),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                ...previousChildren,
+                if (currentChild != null) currentChild,
+              ],
+            ),
+            child: _isEditingMode
+                ? _buildEditor(context, colors, theme, tasks)
+                : _buildList(
+                    context,
+                    colors,
+                    theme,
+                    reminders,
+                    tasks,
+                    taskTitleById,
+                  ),
+          ),
         ),
       ),
     );
