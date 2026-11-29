@@ -6,6 +6,22 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../models/app_settings.dart';
 
+/// Diagnostic snapshot of notification permissions, timezone, and OS-pending
+/// scheduled requests for Developer Mode inspection.
+class NotificationDiagnostics {
+  final String timezone;
+  final bool notificationsEnabled;
+  final bool exactAlarmsAllowed;
+  final List<PendingNotificationRequest> pendingRequests;
+
+  const NotificationDiagnostics({
+    required this.timezone,
+    required this.notificationsEnabled,
+    required this.exactAlarmsAllowed,
+    required this.pendingRequests,
+  });
+}
+
 /// Handles scheduling multiple daily Awrad reminders and auto-cancelling
 /// today's reminders when all daily tasks are completed.
 class NotificationService {
@@ -309,6 +325,7 @@ class NotificationService {
               notificationDetails: _buildDetails(),
               androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
               matchDateTimeComponents: DateTimeComponents.time,
+              payload: '${scheduled.toIso8601String()} | exact',
             );
             continue;
           } catch (e) {
@@ -328,6 +345,7 @@ class NotificationService {
           notificationDetails: _buildDetails(),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
           matchDateTimeComponents: DateTimeComponents.time,
+          payload: '${scheduled.toIso8601String()} | inexact',
         );
       }
     } catch (e) {
@@ -335,6 +353,47 @@ class NotificationService {
         debugPrint('NotificationService sync failed: $e');
       }
     }
+  }
+
+  /// Returns the current timezone, permission state, and OS-pending
+  /// scheduled notification requests for Developer Mode inspection.
+  Future<NotificationDiagnostics> getDiagnostics() async {
+    if (kIsWeb) {
+      return const NotificationDiagnostics(
+        timezone: 'web',
+        notificationsEnabled: true,
+        exactAlarmsAllowed: true,
+        pendingRequests: [],
+      );
+    }
+    if (!_initialized) await init();
+    if (!_initialized) {
+      return const NotificationDiagnostics(
+        timezone: 'uninitialized',
+        notificationsEnabled: false,
+        exactAlarmsAllowed: false,
+        pendingRequests: [],
+      );
+    }
+
+    await _refreshLocalTimezone();
+    final notificationsEnabled = await arePermissionsGranted();
+    final exactAlarmsAllowed = await canScheduleExactAlarms();
+    List<PendingNotificationRequest> pending = const [];
+    try {
+      pending = await _plugin.pendingNotificationRequests();
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('NotificationService pendingNotificationRequests failed: $e');
+      }
+    }
+
+    return NotificationDiagnostics(
+      timezone: tz.local.name,
+      notificationsEnabled: notificationsEnabled,
+      exactAlarmsAllowed: exactAlarmsAllowed,
+      pendingRequests: pending,
+    );
   }
 
   Future<bool> sendTestNotification({required int remainingAwradCount}) async {
