@@ -6,6 +6,7 @@ All notable changes to Awrad will be documented in this file.
 
 ### Added
 - **Per-Wird Progress & Report**: Filter the Progress tab by an individual Wird to view dedicated stats, heatmap, and shareable Wird Report.
+- **Rolling Last 7 Days Toggle**: Added a `7d` toggle in Weekly Progress view to switch between Sunday–Saturday weeks and the last 7 days for Teacher Reports.
 - **Fixed Daily Prayer Status Card**: Anchored the Daily Prayer Status card above the day-swiping `PageView` on the Prayer tab.
 - **Scheduled Notifications Inspector (Developer Mode)**: View timezone, notification/exact-alarm permissions, and the OS-pending scheduled notification queue in Settings.
 

@@ -417,4 +417,49 @@ void main() {
 
     expect(find.text('In Masjid'), findsOneWidget);
   });
+
+  testWidgets('Weekly view 7d chip switches between Sun-Sat and rolling 7 days',
+      (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: OradApp()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Progress'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 7d chip is hidden on Monthly view
+    expect(find.byType(FilterChip), findsNothing);
+
+    await tester.tap(find.text('Weekly'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilterChip), findsOneWidget);
+
+    await tester.tap(find.byType(FilterChip));
+    await tester.pumpAndSettle();
+
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = DateTime(today.year, today.month, today.day - 6);
+    final expectedLabel =
+        '${months[start.month - 1]} ${start.day} – ${months[today.month - 1]} ${today.day}';
+    expect(find.text(expectedLabel), findsOneWidget);
+  });
 }

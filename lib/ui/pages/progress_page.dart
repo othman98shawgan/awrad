@@ -25,6 +25,7 @@ class ProgressPage extends ConsumerStatefulWidget {
 
 class _ProgressPageState extends ConsumerState<ProgressPage> {
   _ProgressPeriod _period = _ProgressPeriod.monthly;
+  bool _rolling7Days = false;
   DateTime? _selectedDay;
 
   static const _monthNames = [
@@ -70,6 +71,11 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
       }
       final start = DateTime(anchorDate.year, anchorDate.month, 1);
       final end = DateTime(anchorDate.year, anchorDate.month + 1, 0);
+      return (start, end);
+    }
+    if (_rolling7Days) {
+      final end = normalizeDate(anchorDate);
+      final start = DateTime(end.year, end.month, end.day - 6);
       return (start, end);
     }
     // Weekly: Sunday..Saturday containing anchorDate
@@ -245,29 +251,66 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<_ProgressPeriod>(
-            segments: const [
-              ButtonSegment(
-                value: _ProgressPeriod.weekly,
-                label: Text('Weekly'),
+        Row(
+          children: [
+            Expanded(
+              child: SegmentedButton<_ProgressPeriod>(
+                segments: const [
+                  ButtonSegment(
+                    value: _ProgressPeriod.weekly,
+                    label: Text('Weekly'),
+                  ),
+                  ButtonSegment(
+                    value: _ProgressPeriod.monthly,
+                    label: Text('Monthly'),
+                  ),
+                ],
+                selected: {_period},
+                onSelectionChanged: (sel) {
+                  setState(() {
+                    _period = sel.first;
+                    _selectedDay = null;
+                  });
+                  ref.read(progressIsMonthlyProvider.notifier).state =
+                      sel.first == _ProgressPeriod.monthly;
+                },
               ),
-              ButtonSegment(
-                value: _ProgressPeriod.monthly,
-                label: Text('Monthly'),
+            ),
+            if (_period == _ProgressPeriod.weekly) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: _rolling7Days
+                    ? 'Showing last 7 days (tap for Sun–Sat week)'
+                    : 'Showing Sun–Sat week (tap for last 7 days)',
+                child: FilterChip(
+                  label: const Text('7d'),
+                  avatar: Icon(
+                    Icons.history_rounded,
+                    size: 16,
+                    color: _rolling7Days ? colors.emerald : colors.mutedText,
+                  ),
+                  selected: _rolling7Days,
+                  showCheckmark: false,
+                  selectedColor: colors.emeraldSoft,
+                  side: BorderSide(
+                    color: _rolling7Days
+                        ? colors.emerald
+                        : theme.colorScheme.outlineVariant,
+                  ),
+                  labelStyle: TextStyle(
+                    color: _rolling7Days ? colors.emerald : colors.mutedText,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  onSelected: (v) {
+                    setState(() {
+                      _rolling7Days = v;
+                      _selectedDay = null;
+                    });
+                  },
+                ),
               ),
             ],
-            selected: {_period},
-            onSelectionChanged: (sel) {
-              setState(() {
-                _period = sel.first;
-                _selectedDay = null;
-              });
-              ref.read(progressIsMonthlyProvider.notifier).state =
-                  sel.first == _ProgressPeriod.monthly;
-            },
-          ),
+          ],
         ),
         const SizedBox(height: 10),
         Container(
