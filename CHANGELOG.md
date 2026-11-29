@@ -6,12 +6,14 @@ All notable changes to Awrad will be documented in this file.
 
 ### Added
 - **Per-Wird Progress & Report**: Filter the Progress tab by an individual Wird to view dedicated stats, heatmap, and shareable Wird Report.
-- **Rolling Last 7 Days Toggle**: Added a `7d` toggle in Weekly Progress view to switch between Sunday–Saturday weeks and the last 7 days for Teacher Reports.
+- **Rolling Last 7 Days Toggle**: Added a `7d` pill in the AppBar for Weekly Progress view to jump to and inspect the last 7 days for Teacher Reports.
+- **Swipeable Progress Periods**: Added horizontal `PageView` swiping between weeks and months on the Progress tab.
 - **Fixed Daily Prayer Status Card**: Anchored the Daily Prayer Status card above the day-swiping `PageView` on the Prayer tab.
 - **Scheduled Notifications Inspector (Developer Mode)**: View timezone, notification/exact-alarm permissions, and the OS-pending scheduled notification queue in Settings.
 
 ### Fixed
 - **Exact-Time Scheduled Notifications**: Added Android `SCHEDULE_EXACT_ALARM` permission detection and prompt in Reminders, serialized `syncReminders()` calls, and refreshed local timezone before scheduling.
+- **No Future Periods in Progress**: Prevented navigating or swiping into future weeks/months on the Progress tab.
 - **Sorted Reminders**: Scheduled reminders now sort automatically by time.
 
 ## [1.0.1+2] - 2026-11-27
