@@ -484,6 +484,14 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
                 ],
                 onChanged: (val) => setState(() => _draftTaskId = val),
               ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _saveEditor,
+                  child: Text(isEdit ? 'Save Reminder' : 'Add Reminder'),
+                ),
+              ),
             ],
           ),
         ),
@@ -491,9 +499,9 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
           child: SizedBox(
             width: double.infinity,
-            child: FilledButton(
-              onPressed: _saveEditor,
-              child: Text(isEdit ? 'Save Reminder' : 'Add Reminder'),
+            child: OutlinedButton(
+              onPressed: _closeEditor,
+              child: const Text('Close'),
             ),
           ),
         ),
