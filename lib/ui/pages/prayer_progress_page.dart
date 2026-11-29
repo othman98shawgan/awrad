@@ -90,6 +90,10 @@ class _PrayerProgressPageState extends ConsumerState<PrayerProgressPage> {
             );
           },
         ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: _FixedDailyPrayerHeader(),
+        ),
         Expanded(
           child: PageView.builder(
             controller: _controller,
@@ -117,6 +121,21 @@ class _PrayerProgressPageState extends ConsumerState<PrayerProgressPage> {
   }
 }
 
+class _FixedDailyPrayerHeader extends ConsumerWidget {
+  const _FixedDailyPrayerHeader();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selectedDate = ref.watch(selectedDateProvider);
+    final prayers = ref.watch(prayerListProvider(selectedDate));
+    final log = DailyPrayerLog(
+      dateKey: formatDateKey(selectedDate),
+      prayers: prayers,
+    );
+    return _DailyPrayerStatusCard(log: log);
+  }
+}
+
 class _DailyPrayerView extends ConsumerWidget {
   final DateTime pageDate;
 
@@ -126,17 +145,11 @@ class _DailyPrayerView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final prayers = ref.watch(prayerListProvider(pageDate));
     final notifier = ref.read(prayerListProvider(pageDate).notifier);
-    final log = DailyPrayerLog(
-      dateKey: formatDateKey(pageDate),
-      prayers: prayers,
-    );
 
     return ListView(
       physics: const ClampingScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
-        _DailyPrayerStatusCard(log: log),
-        const SizedBox(height: 12),
         for (int i = 0; i < prayers.length; i++) ...[
           PrayerCard(
             prayer: prayers[i],
