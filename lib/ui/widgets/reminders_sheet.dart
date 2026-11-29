@@ -29,11 +29,17 @@ class _RemindersSheet extends ConsumerStatefulWidget {
 
 class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     with WidgetsBindingObserver {
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
   bool _isEditingMode = false;
   int? _editingIndex;
   TimeOfDay _draftTime = const TimeOfDay(hour: 20, minute: 30);
   String? _draftTaskId;
   bool _hasPermission = true;
+
+  static const double _listSheetSize = 0.68;
+  static const double _editorSheetSize = 0.48;
+  static const double _editorSheetSizeWithBanner = 0.56;
 
   @override
   void initState() {
@@ -44,8 +50,18 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
 
   @override
   void dispose() {
+    _sheetController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _animateSheetSize(double size) {
+    if (!_sheetController.isAttached) return;
+    _sheetController.animateTo(
+      size,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   @override
@@ -79,6 +95,9 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
       _draftTime = const TimeOfDay(hour: 20, minute: 30);
       _draftTaskId = null;
     });
+    _animateSheetSize(
+      _hasPermission ? _editorSheetSize : _editorSheetSizeWithBanner,
+    );
   }
 
   void _openEdit(int index, ReminderTime existing, List<AwradTask> tasks) {
@@ -90,6 +109,9 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
       _draftTaskId =
           validIds.contains(existing.taskId) ? existing.taskId : null;
     });
+    _animateSheetSize(
+      _hasPermission ? _editorSheetSize : _editorSheetSizeWithBanner,
+    );
   }
 
   void _closeEditor() {
@@ -97,6 +119,7 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
       _isEditingMode = false;
       _editingIndex = null;
     });
+    _animateSheetSize(_listSheetSize);
   }
 
   Future<void> _saveEditor() async {
@@ -132,9 +155,10 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     final taskTitleById = {for (final t in tasks) t.id: t.title};
 
     return DraggableScrollableSheet(
+      controller: _sheetController,
       expand: false,
-      initialChildSize: 0.68,
-      minChildSize: 0.42,
+      initialChildSize: _listSheetSize,
+      minChildSize: 0.4,
       maxChildSize: 0.9,
       builder: (context, scrollController) {
         return AnimatedSwitcher(
