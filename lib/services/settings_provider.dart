@@ -43,7 +43,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   }
 
   Future<void> addReminder(TimeOfDay time, {String? taskId}) async {
-    final updated = [
+    final updated = ReminderTime.sortByTime([
       ...state.reminders,
       ReminderTime(
         hour: time.hour,
@@ -51,7 +51,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         enabled: true,
         taskId: taskId,
       ),
-    ];
+    ]);
     state = state.copyWith(reminders: updated);
     await _save();
   }
@@ -73,7 +73,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     bool clearTaskId = false,
   }) async {
     if (index < 0 || index >= state.reminders.length) return;
-    final updated = [
+    final updated = ReminderTime.sortByTime([
       for (int i = 0; i < state.reminders.length; i++)
         if (i == index)
           state.reminders[i].copyWith(
@@ -84,7 +84,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           )
         else
           state.reminders[i],
-    ];
+    ]);
     state = state.copyWith(reminders: updated);
     await _save();
   }

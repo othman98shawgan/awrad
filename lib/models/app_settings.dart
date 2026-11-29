@@ -15,6 +15,19 @@ class ReminderTime {
     this.taskId,
   });
 
+  int get minutesSinceMidnight => hour * 60 + minute;
+
+  static int compareByTime(ReminderTime a, ReminderTime b) {
+    final timeDiff = a.minutesSinceMidnight.compareTo(b.minutesSinceMidnight);
+    if (timeDiff != 0) return timeDiff;
+    return (a.taskId ?? '').compareTo(b.taskId ?? '');
+  }
+
+  static List<ReminderTime> sortByTime(Iterable<ReminderTime> reminders) {
+    final sorted = reminders.toList()..sort(compareByTime);
+    return sorted;
+  }
+
   ReminderTime copyWith({
     int? hour,
     int? minute,
@@ -92,10 +105,11 @@ class AppSettings {
     final rawReminders = map['reminders'];
     List<ReminderTime> parsedReminders;
     if (rawReminders is List) {
-      parsedReminders = rawReminders
-          .whereType<Map>()
-          .map((e) => ReminderTime.fromMap(Map<String, dynamic>.from(e)))
-          .toList();
+      parsedReminders = ReminderTime.sortByTime(
+        rawReminders
+            .whereType<Map>()
+            .map((e) => ReminderTime.fromMap(Map<String, dynamic>.from(e))),
+      );
     } else if (map['dailyReminderEnabled'] == true) {
       parsedReminders = [
         ReminderTime(
