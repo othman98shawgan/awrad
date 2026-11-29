@@ -170,6 +170,9 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     });
     final (start, end) = _currentRange(anchorDate, isHijri, rolling7Days);
     final label = _periodLabel(start, end, isHijri);
+    final nextAnchor = _computeSteppedAnchor(anchorDate, 1, isHijri);
+    final (nextStart, _) = _currentRange(nextAnchor, isHijri, rolling7Days);
+    final canGoNext = !nextStart.isAfter(today);
 
     final activeTasks = ref
         .watch(awradTasksProvider)
@@ -268,16 +271,18 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
                     IconButton(
                       tooltip: 'Next period',
                       icon: const Icon(Icons.chevron_right_rounded),
-                      onPressed: () {
-                        if (_pageController.hasClients) {
-                          _pageController.nextPage(
-                            duration: const Duration(milliseconds: 260),
-                            curve: Curves.easeOutCubic,
-                          );
-                        } else {
-                          _stepPeriod(anchorDate, 1, isHijri);
-                        }
-                      },
+                      onPressed: canGoNext
+                          ? () {
+                              if (_pageController.hasClients) {
+                                _pageController.nextPage(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              } else {
+                                _stepPeriod(anchorDate, 1, isHijri);
+                              }
+                            }
+                          : null,
                     ),
                   ],
                 ),
@@ -298,6 +303,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
         Expanded(
           child: PageView.builder(
             controller: _pageController,
+            itemCount: canGoNext ? null : _currentPage + 1,
             pageSnapping: false,
             physics: const LightSwipePagePhysics(),
             onPageChanged: (pageIndex) {

@@ -473,5 +473,11 @@ void main() {
     final expectedLabel =
         '${months[start.month - 1]} ${start.day} – ${months[today.month - 1]} ${today.day}';
     expect(find.text(expectedLabel), findsOneWidget);
+
+    // Next period is disabled on the current period (no future dates)
+    final nextButton = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.chevron_right_rounded),
+    );
+    expect(nextButton.onPressed, isNull);
   });
 }
