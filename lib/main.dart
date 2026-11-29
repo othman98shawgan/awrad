@@ -192,7 +192,11 @@ class _AwradShellState extends ConsumerState<AwradShell> {
       progressAnchor.month,
       progressAnchor.day - (progressAnchor.weekday % 7),
     );
-    final isCurrentWeek = anchorSundayStart == todaySundayStart;
+    final isMonthlyProgress = ref.watch(progressIsMonthlyProvider);
+    final isRolling7Days = ref.watch(progressRolling7DaysProvider);
+    final isCurrentWeek = isRolling7Days
+        ? normalizeDate(progressAnchor) == today
+        : anchorSundayStart == todaySundayStart;
     final pages = [
       HomePage(isActive: _currentIndex == 0),
       PrayerProgressPage(isActive: _currentIndex == 1),
@@ -206,7 +210,7 @@ class _AwradShellState extends ConsumerState<AwradShell> {
         actions: [
           if (showTodayAction) const TodayCalendarButton(),
           if (_currentIndex == 2) ...[
-            if (ref.watch(progressIsMonthlyProvider))
+            if (isMonthlyProgress)
               IconButton(
                 tooltip: ref.watch(progressHijriCalendarProvider)
                     ? 'Switch to Gregorian month'
@@ -224,9 +228,26 @@ class _AwradShellState extends ConsumerState<AwradShell> {
                       ref.read(progressHijriCalendarProvider.notifier);
                   notifier.state = !notifier.state;
                 },
+              )
+            else
+              IconButton(
+                tooltip: isRolling7Days
+                    ? 'Switch to Sun–Sat week'
+                    : 'Switch to last 7 days',
+                icon: Icon(
+                  Icons.history_rounded,
+                  color: isRolling7Days ? colors.emerald : null,
+                ),
+                onPressed: () {
+                  final notifier =
+                      ref.read(progressRolling7DaysProvider.notifier);
+                  notifier.state = !notifier.state;
+                },
               ),
             TodayCalendarButton(
-              tooltip: 'This week',
+              tooltip: isRolling7Days && !isMonthlyProgress
+                  ? 'Last 7 days'
+                  : 'This week',
               isCurrentOverride: isCurrentWeek,
               onPressedOverride: () =>
                   ref.read(progressAnchorDateProvider.notifier).state = today,

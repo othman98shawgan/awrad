@@ -18,6 +18,10 @@ final progressIsMonthlyProvider = StateProvider<bool>((ref) => true);
 /// Whether the Progress tab's Monthly view uses the Hijri calendar.
 final progressHijriCalendarProvider = StateProvider<bool>((ref) => false);
 
+/// Whether the Progress tab's Weekly view shows the rolling last 7 days
+/// instead of a Sunday–Saturday calendar week.
+final progressRolling7DaysProvider = StateProvider<bool>((ref) => false);
+
 /// Optional task ID filter on the Progress tab (`null` = All Awrad).
 final selectedProgressWirdIdProvider = StateProvider<String?>((ref) => null);
 

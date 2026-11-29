@@ -418,7 +418,8 @@ void main() {
     expect(find.text('In Masjid'), findsOneWidget);
   });
 
-  testWidgets('Weekly view 7d chip switches between Sun-Sat and rolling 7 days',
+  testWidgets(
+      'Weekly view AppBar 7d icon switches between Sun-Sat and rolling 7 days',
       (tester) async {
     await tester.pumpWidget(const ProviderScope(child: OradApp()));
     await tester.pumpAndSettle();
@@ -431,15 +432,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 7d chip is hidden on Monthly view
-    expect(find.byType(FilterChip), findsNothing);
+    // 7d AppBar icon is hidden on Monthly view
+    expect(find.byTooltip('Switch to last 7 days'), findsNothing);
 
     await tester.tap(find.text('Weekly'));
     await tester.pumpAndSettle();
-    expect(find.byType(FilterChip), findsOneWidget);
+    expect(find.byTooltip('Switch to last 7 days'), findsOneWidget);
 
-    await tester.tap(find.byType(FilterChip));
+    await tester.tap(find.byTooltip('Switch to last 7 days'));
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Switch to Sun–Sat week'), findsOneWidget);
 
     const months = [
       'Jan',
