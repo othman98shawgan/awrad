@@ -34,6 +34,7 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
   TimeOfDay _draftTime = const TimeOfDay(hour: 20, minute: 30);
   String? _draftTaskId;
   bool _hasPermission = true;
+  bool _hasExactAlarmPermission = true;
 
   @override
   void initState() {
@@ -57,8 +58,13 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
 
   Future<void> _refreshPermissionStatus() async {
     final granted = await NotificationService.instance.arePermissionsGranted();
+    final exactGranted =
+        await NotificationService.instance.canScheduleExactAlarms();
     if (mounted) {
-      setState(() => _hasPermission = granted);
+      setState(() {
+        _hasPermission = granted;
+        _hasExactAlarmPermission = exactGranted;
+      });
     }
   }
 
@@ -67,8 +73,23 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     if (!granted) {
       granted = await NotificationService.instance.requestPermissions();
     }
+    final exactGranted =
+        await NotificationService.instance.canScheduleExactAlarms();
     if (mounted) {
-      setState(() => _hasPermission = granted);
+      setState(() {
+        _hasPermission = granted;
+        _hasExactAlarmPermission = exactGranted;
+      });
+    }
+  }
+
+  Future<void> _requestExactAlarmPermission() async {
+    final granted =
+        await NotificationService.instance.requestExactAlarmsPermission();
+    final exactGranted =
+        granted || await NotificationService.instance.canScheduleExactAlarms();
+    if (mounted) {
+      setState(() => _hasExactAlarmPermission = exactGranted);
     }
   }
 
@@ -172,6 +193,53 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
     );
   }
 
+  Widget _buildPermissionBanner({
+    required BuildContext context,
+    required IconData icon,
+    required String message,
+    required String actionLabel,
+    required VoidCallback onPressed,
+  }) {
+    final colors = context.awradColors;
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: colors.amberSoft,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.amber.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: colors.amberText),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.amberText,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: onPressed,
+              child: Text(
+                actionLabel,
+                style: TextStyle(
+                  color: colors.amberText,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildList(
     BuildContext context,
     AwradColors colors,
@@ -230,45 +298,21 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet>
           ),
         ),
         if (!_hasPermission)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: colors.amberSoft,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.amber.withValues(alpha: 0.4)),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.notifications_off_outlined,
-                    size: 18,
-                    color: colors.amberText,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Notifications are disabled in system settings.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.amberText,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _checkPermission,
-                    child: Text(
-                      'Enable',
-                      style: TextStyle(
-                        color: colors.amberText,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _buildPermissionBanner(
+            context: context,
+            icon: Icons.notifications_off_outlined,
+            message: 'Notifications are disabled in system settings.',
+            actionLabel: 'Enable',
+            onPressed: _checkPermission,
+          )
+        else if (!_hasExactAlarmPermission)
+          _buildPermissionBanner(
+            context: context,
+            icon: Icons.schedule_outlined,
+            message:
+                'Exact reminder timing is off. Allow Alarms & reminders for on-time delivery.',
+            actionLabel: 'Allow',
+            onPressed: _requestExactAlarmPermission,
           ),
         Expanded(
           child: reminders.isEmpty

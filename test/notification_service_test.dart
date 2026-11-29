@@ -49,4 +49,38 @@ void main() {
     );
     expect(nextDay.day, 26);
   });
+
+  test('computeNextTrigger schedules tomorrow when now equals target minute',
+      () {
+    final utc = tz.UTC;
+    final exactNow = DateTime.utc(2026, 11, 25, 20, 30);
+    final trigger = NotificationService.computeNextTrigger(
+      location: utc,
+      hour: 20,
+      minute: 30,
+      skipToday: false,
+      now: exactNow,
+    );
+    expect(trigger.day, 26);
+    expect(trigger.hour, 20);
+    expect(trigger.minute, 30);
+    expect(trigger.second, 0);
+  });
+
+  test('computeNextTrigger respects non-UTC timezone location', () {
+    final cairo = tz.getLocation('Africa/Cairo');
+    final nowUtc = DateTime.utc(2026, 11, 25, 18, 0); // 20:00 in Cairo (UTC+2)
+    final trigger = NotificationService.computeNextTrigger(
+      location: cairo,
+      hour: 20,
+      minute: 30,
+      skipToday: false,
+      now: nowUtc,
+    );
+    expect(trigger.location, cairo);
+    expect(trigger.day, 25);
+    expect(trigger.hour, 20);
+    expect(trigger.minute, 30);
+    expect(trigger.second, 0);
+  });
 }
