@@ -230,19 +230,66 @@ class _AwradShellState extends ConsumerState<AwradShell> {
                 },
               )
             else
-              IconButton(
-                tooltip: isRolling7Days
-                    ? 'Switch to Sun–Sat week'
-                    : 'Switch to last 7 days',
-                icon: Icon(
-                  Icons.history_rounded,
-                  color: isRolling7Days ? colors.emerald : null,
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Tooltip(
+                  message: isRolling7Days
+                      ? 'Switch to Sun–Sat week'
+                      : 'Switch to last 7 days',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () {
+                      final next = !isRolling7Days;
+                      ref.read(progressRolling7DaysProvider.notifier).state =
+                          next;
+                      if (next) {
+                        ref.read(progressAnchorDateProvider.notifier).state =
+                            today;
+                      }
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isRolling7Days
+                            ? colors.emeraldSoft
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isRolling7Days
+                              ? colors.emerald
+                              : Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.history_rounded,
+                            size: 16,
+                            color: isRolling7Days
+                                ? colors.emerald
+                                : colors.mutedText,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '7d',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isRolling7Days
+                                  ? colors.emerald
+                                  : colors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                onPressed: () {
-                  final notifier =
-                      ref.read(progressRolling7DaysProvider.notifier);
-                  notifier.state = !notifier.state;
-                },
               ),
             TodayCalendarButton(
               tooltip: isRolling7Days && !isMonthlyProgress

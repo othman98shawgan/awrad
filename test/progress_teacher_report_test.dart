@@ -367,19 +367,24 @@ void main() {
     expect(find.text('In Masjid'), findsNothing);
     expect(find.text('Prayers Report'), findsNothing);
 
-    // Scroll to single-Wird inline report card
+    // Scroll to single-Wird stats & inline report card
     final verticalScrollable = find
         .byWidgetPredicate(
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         )
         .last;
     await tester.scrollUntilVisible(
+      find.text('Completion'),
+      150,
+      scrollable: verticalScrollable,
+    );
+    expect(find.text('Completion'), findsOneWidget);
+    await tester.scrollUntilVisible(
       find.text('Copy Report'),
       200,
       scrollable: verticalScrollable,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Completion'), findsOneWidget);
     expect(find.text('Quran Report'), findsOneWidget);
     expect(find.text('Copy Report'), findsOneWidget);
 
@@ -415,6 +420,11 @@ void main() {
     await tester.tap(find.text('All'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('In Masjid'),
+      -150,
+      scrollable: verticalScrollable,
+    );
     expect(find.text('In Masjid'), findsOneWidget);
   });
 

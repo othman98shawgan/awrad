@@ -10,6 +10,7 @@ import '../../services/progress_provider.dart';
 import '../../services/selected_date_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/consistency_heatmap.dart';
+import '../widgets/date_switcher_bar.dart';
 import '../widgets/teacher_report_sheet.dart';
 
 enum _ProgressPeriod { weekly, monthly }
@@ -24,6 +25,10 @@ class ProgressPage extends ConsumerStatefulWidget {
 }
 
 class _ProgressPageState extends ConsumerState<ProgressPage> {
+  static const int _initialPage = 10000;
+
+  late final PageController _pageController;
+  int _currentPage = _initialPage;
   _ProgressPeriod _period = _ProgressPeriod.monthly;
   DateTime? _selectedDay;
 
@@ -60,7 +65,14 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
   @override
   void initState() {
     super.initState();
+    _pageController = PageController(initialPage: _initialPage);
     _selectedDay = normalizeDate(DateTime.now());
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 
   (DateTime, DateTime) _currentRange(
@@ -121,19 +133,22 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
     );
   }
 
-  void _stepPeriod(DateTime anchorDate, int delta, bool isHijri) {
-    final DateTime next;
+  DateTime _computeSteppedAnchor(DateTime anchorDate, int delta, bool isHijri) {
+    if (delta == 0) return anchorDate;
     if (_period == _ProgressPeriod.monthly) {
-      next = isHijri
+      return isHijri
           ? stepHijriMonth(anchorDate, delta)
           : DateTime(anchorDate.year, anchorDate.month + delta, 1);
-    } else {
-      next = DateTime(
-        anchorDate.year,
-        anchorDate.month,
-        anchorDate.day + (delta * 7),
-      );
     }
+    return DateTime(
+      anchorDate.year,
+      anchorDate.month,
+      anchorDate.day + (delta * 7),
+    );
+  }
+
+  void _stepPeriod(DateTime anchorDate, int delta, bool isHijri) {
+    final next = _computeSteppedAnchor(anchorDate, delta, isHijri);
     ref.read(progressAnchorDateProvider.notifier).state = next;
     setState(() {
       _selectedDay = null;
@@ -170,6 +185,167 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
         }
       }
     }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<_ProgressPeriod>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _ProgressPeriod.weekly,
+                      label: Text('Weekly'),
+                    ),
+                    ButtonSegment(
+                      value: _ProgressPeriod.monthly,
+                      label: Text('Monthly'),
+                    ),
+                  ],
+                  selected: {_period},
+                  onSelectionChanged: (sel) {
+                    setState(() {
+                      _period = sel.first;
+                      _selectedDay = null;
+                    });
+                    ref.read(progressIsMonthlyProvider.notifier).state =
+                        sel.first == _ProgressPeriod.monthly;
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: colors.cardBorder),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Previous period',
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      onPressed: () {
+                        if (_pageController.hasClients) {
+                          _pageController.previousPage(
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                          );
+                        } else {
+                          _stepPeriod(anchorDate, -1, isHijri);
+                        }
+                      },
+                    ),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _periodSubtitle(start, end, isHijri),
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.mutedText,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Next period',
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      onPressed: () {
+                        if (_pageController.hasClients) {
+                          _pageController.nextPage(
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                          );
+                        } else {
+                          _stepPeriod(anchorDate, 1, isHijri);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              if (activeTasks.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _WirdFilterBar(
+                  tasks: activeTasks,
+                  selectedTaskId: selectedTask?.id,
+                  onSelect: (id) {
+                    ref.read(selectedProgressWirdIdProvider.notifier).state = id;
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+        Expanded(
+          child: PageView.builder(
+            controller: _pageController,
+            pageSnapping: false,
+            physics: const LightSwipePagePhysics(),
+            onPageChanged: (pageIndex) {
+              final delta = pageIndex - _currentPage;
+              if (delta == 0) return;
+              _currentPage = pageIndex;
+              _stepPeriod(
+                ref.read(progressAnchorDateProvider),
+                delta,
+                ref.read(progressHijriCalendarProvider),
+              );
+            },
+            itemBuilder: (context, pageIndex) {
+              final delta = pageIndex - _currentPage;
+              final pageAnchor = _computeSteppedAnchor(
+                anchorDate,
+                delta,
+                isHijri,
+              );
+              return RepaintBoundary(
+                child: _buildPeriodList(
+                  context: context,
+                  colors: colors,
+                  today: today,
+                  pageAnchor: pageAnchor,
+                  isHijri: isHijri,
+                  rolling7Days: rolling7Days,
+                  selectedTask: selectedTask,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPeriodList({
+    required BuildContext context,
+    required AwradColors colors,
+    required DateTime today,
+    required DateTime pageAnchor,
+    required bool isHijri,
+    required bool rolling7Days,
+    required AwradTask? selectedTask,
+  }) {
+    final (start, end) = _currentRange(pageAnchor, isHijri, rolling7Days);
+    final label = _periodLabel(start, end, isHijri);
 
     final rangeQuery = ProgressRangeQuery(start, end);
     final rangeAsync = ref.watch(progressRangeProvider(rangeQuery));
@@ -241,7 +417,7 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
               .map(
                 (d) => WirdDayProgress(
                   date: d,
-                  isApplicable: selectedTask!.appliesTo(d),
+                  isApplicable: selectedTask.appliesTo(d),
                   status: AwradStatus.notDone,
                 ),
               )
@@ -258,90 +434,8 @@ class _ProgressPageState extends ConsumerState<ProgressPage> {
 
     return ListView(
       physics: const ClampingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: SegmentedButton<_ProgressPeriod>(
-            segments: const [
-              ButtonSegment(
-                value: _ProgressPeriod.weekly,
-                label: Text('Weekly'),
-              ),
-              ButtonSegment(
-                value: _ProgressPeriod.monthly,
-                label: Text('Monthly'),
-              ),
-            ],
-            selected: {_period},
-            onSelectionChanged: (sel) {
-              setState(() {
-                _period = sel.first;
-                _selectedDay = null;
-              });
-              ref.read(progressIsMonthlyProvider.notifier).state =
-                  sel.first == _ProgressPeriod.monthly;
-            },
-          ),
-        ),
-        const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.cardBorder),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Previous period',
-                icon: const Icon(Icons.chevron_left_rounded),
-                onPressed: () => _stepPeriod(anchorDate, -1, isHijri),
-              ),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _periodSubtitle(start, end, isHijri),
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.mutedText,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Next period',
-                icon: const Icon(Icons.chevron_right_rounded),
-                onPressed: () => _stepPeriod(anchorDate, 1, isHijri),
-              ),
-            ],
-          ),
-        ),
-        if (activeTasks.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          _WirdFilterBar(
-            tasks: activeTasks,
-            selectedTaskId: selectedTask?.id,
-            onSelect: (id) {
-              ref.read(selectedProgressWirdIdProvider.notifier).state = id;
-            },
-          ),
-        ],
-        const SizedBox(height: 12),
         if (selectedTask == null) ...[
           ConsistencyHeatmap(
             days: days,
